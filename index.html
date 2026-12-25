@@ -3599,16 +3599,18 @@ const MIND = { next: 14, t: 0 };
   const go0 = Monster.prototype.go; Monster.prototype.go = function (goal, sp, dt) { return go0.call(this, goal, sp * DF().spd, dt); };
 }
 /* ===== Levels 2 and 3 ===== same map and stages. Each level is one difficulty step harder, and the Skin-Stealer copies the player's voice and walk */
-const lvlSet = () => { const v = SQ.E.set.lvl; return v >= 1 && v <= 3 ? v : 1; };
+/* a level opens only once the one before it has been escaped */
+const lvlOpen = () => { const v = SQ.E.set.open; return v >= 1 && v <= 3 ? v : 1; };
+const lvlSet = () => { const v = SQ.E.set.lvl; return v >= 1 && v <= 3 ? Math.min(v, lvlOpen()) : 1; };
 function lvl() { const v = typeof N !== 'undefined' && N && N.get('lvl'); return v || lvlSet(); }
 const LVL_NAME = () => [TR('Level 1 · The Backrooms', 'المستوى ١ · الغرف الخلفية'), TR('Level 2 · The Ward', 'المستوى ٢ · جناح المرضى'), TR('Level 3 · The Cellar', 'المستوى ٣ · القبو')];
 {
   const df0 = DF; DF = () => DIFF[ORDER[Math.min(3, ORDER.indexOf(DIFF.indexOf(df0())) + lvl() - 1)]];
   /* another level is another map: save the choice and build the world again */
-  const pickL = i => { const E = SQ.E; E.set.lvl = i; E.saveSet(); if (MAP.LV && MAP.LV !== i) goLevel(i, E.state !== 'menu'); };
+  const pickL = i => { const E = SQ.E; if (i > lvlOpen()) return; E.set.lvl = i; E.saveSet(); if (MAP.LV && MAP.LV !== i) goLevel(i, E.state !== 'menu'); };
   const U = UI.prototype, set0 = U.set, menu0 = U.menu, end0 = U.end;
-  U.set = function () { set0.call(this); const s = this.over.querySelector('.sets'); if (!s || (SQ.E.state !== 'menu' && typeof N !== 'undefined' && N && N.on)) return; s.insertAdjacentHTML('afterbegin', `<div class="q">${TR('Level', 'المستوى')}<span>${[1, 2, 3].map(i => `<button data-lv="${i}" class="${lvlSet() === i ? 'sel' : ''}">${i}</button>`).join('')}</span></div>`); s.querySelectorAll('[data-lv]').forEach(b => { b.onclick = () => { pickL(+b.dataset.lv); this.set(); }; }); };
-  U.menu = function () { menu0.call(this); const b = this.over.querySelector('.btns'); if (!b) return; const e = $el(`<button class="lvb">${LVL_NAME()[lvlSet() - 1]}</button>`, b); e.onclick = () => { pickL(lvlSet() % 3 + 1); this.menu(); }; };
+  U.set = function () { set0.call(this); const s = this.over.querySelector('.sets'); if (!s || (SQ.E.state !== 'menu' && typeof N !== 'undefined' && N && N.on)) return; s.insertAdjacentHTML('afterbegin', `<div class="q">${TR('Level', 'المستوى')}<span>${[1, 2, 3].map(i => `<button data-lv="${i}" class="${lvlSet() === i ? 'sel' : ''}" ${i > lvlOpen() ? 'disabled style="opacity:.35;cursor:not-allowed"' : ''}>${i > lvlOpen() ? '🔒 ' : ''}${i}</button>`).join('')}</span></div>`); s.querySelectorAll('[data-lv]').forEach(b => { b.onclick = () => { pickL(+b.dataset.lv); this.set(); }; }); };
+  U.menu = function () { menu0.call(this); const b = this.over.querySelector('.btns'); if (!b) return; const e = $el(`<button class="lvb">${LVL_NAME()[lvlSet() - 1]}${lvlOpen() < 3 ? ' · 🔒 ' + TR('finish it to open the next', 'خلّصه عشان يفتح اللي بعده') : ''}</button>`, b); e.onclick = () => { pickL(lvlSet() % lvlOpen() + 1); this.menu(); }; };
   /* escaping, or finding the secret ending, opens the next level */
   U.end = function (win, o) { end0.call(this, win, o); const b = this.over.querySelector('.btns'), L = lvl(); if (!b || L >= 3 || !(win || (N && N.get('end') && N.get('end').end === 3))) return; const again = b.querySelector('[data-a="again"]'); if (!again) return; const e = $el(`<button class="main nxt">${TR('Next: ', 'كمّل: ')}${LVL_NAME()[L]}</button>`); b.prepend(e); e.onclick = () => { pickL(L + 1); }; };
 }
@@ -3730,8 +3732,9 @@ function goLevel(i, enter) {
   /* solo: escaping, by either choice, rides straight down. Online keeps the end screen, the room cannot survive a new map */
   const end1 = UI.prototype.end; UI.prototype.end = function (win, o) {
     const E = this.E, how = N && N.get('end'), out = N && !N.on && (win || (how && how[0] === 3)), L = lvl();
-    if (out && L < 3) { end1.call(this, true, { title: TR('Going down…', 'المصعد نازل…'), text: LVL_NAME()[L] }); this.over.querySelector('.btns').innerHTML = ''; E.clearSave(); setTimeout(() => goLevel(L + 1, true), 2600); return; }
+    if (out && L < 3) { E.set.open = Math.max(lvlOpen(), L + 1); E.saveSet(); end1.call(this, true, { title: TR('Going down…', 'المصعد نازل…'), text: LVL_NAME()[L] }); this.over.querySelector('.btns').innerHTML = ''; E.clearSave(); setTimeout(() => goLevel(L + 1, true), 2600); return; }
     if (out) { E.clearSave(); o = Object.assign({}, o, { title: TR('You got out', 'طلعت! خلصت المراحل الثلاث') }); } else if (win) o = Object.assign({}, o, { title: TR('Escaped', 'نجوت') });
+    /* online there is no ride down, but escaping still opens the next level */ if (N && N.on && (win || (how && how[0] === 3)) && L < 3) { E.set.open = Math.max(lvlOpen(), L + 1); E.saveSet(); }
     end1.call(this, win, o);
   };
   /* after the ride the page is new, and a browser will not give sound or the mouse without one press */
